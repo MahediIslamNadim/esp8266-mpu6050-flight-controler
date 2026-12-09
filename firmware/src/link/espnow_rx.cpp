@@ -45,8 +45,11 @@ static void rx_cb(u8 *mac, u8 *data, u8 len) {
         s_peer_learned = true;
     }
 
-    // Sequence duplicate / out-of-order rejection + 32-frame LQ window
-    if (s_have_seq) {
+    // Sequence duplicate / out-of-order rejection + 32-frame LQ window.
+    // If the link has been silent >500 ms (e.g. transmitter power-cycled),
+    // accept the new sequence number immediately without dropping frames.
+    uint32_t now_ms = millis();
+    if (s_have_seq && ((uint32_t)(now_ms - s_last_rx_ms) <= 500u)) {
         if (!mpfc_seq_is_newer(pkt.seq, s_last_seq)) {
             return;
         }
@@ -61,7 +64,7 @@ static void rx_cb(u8 *mac, u8 *data, u8 len) {
         s_lq_bitmap = 0xFFFFFFFFu;
     }
     s_last_seq = pkt.seq;
-    s_last_rx_ms = millis();
+    s_last_rx_ms = now_ms;
 
     uint8_t next = (uint8_t)((s_head + 1u) & (CTRL_RING_LEN - 1u));
     if (next != s_tail) {

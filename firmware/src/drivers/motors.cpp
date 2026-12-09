@@ -44,6 +44,8 @@ bool motors_init(const int pins[MOT_COUNT], uint16_t deadband) {
 void motors_write(const uint16_t demand[MOT_COUNT]) {
     if (!demand) return;
 
+    uint16_t target[MOT_COUNT];
+    int ref_idx = -1;
     for (int i = 0; i < MOT_COUNT; i++) {
         uint16_t d = demand[i];
         if (d > MOT_MAX) d = MOT_MAX;
@@ -57,8 +59,18 @@ void motors_write(const uint16_t demand[MOT_COUNT]) {
             if (trimmed > (int32_t)s_duty_cap) trimmed = (int32_t)s_duty_cap;
             out = (uint16_t)trimmed;
         }
+        target[i] = out;
+        // First motor running an active PWM waveform (0 < out < MOT_MAX) anchors phase
+        if (ref_idx < 0 && out > 0 && out < MOT_MAX) {
+            ref_idx = i;
+        }
+    }
 
-        if (out == s_applied[i] && out == 0) {
+    const uint32_t min_pulse_ccys = 160u;  // >= 1 us @ 160 MHz for Timer1 ISR safety
+
+    for (int i = 0; i < MOT_COUNT; i++) {
+        uint16_t out = target[i];
+        if (out == s_applied[i]) {
             continue;
         }
         s_applied[i] = out;
@@ -66,14 +78,23 @@ void motors_write(const uint16_t demand[MOT_COUNT]) {
         if (out == 0) {
             stopWaveform((uint8_t)s_pins[i]);
             digitalWrite(s_pins[i], LOW);
+        } else if (out >= MOT_MAX) {
+            // 100% duty: drive gate solid HIGH (low_ccys == 0 is invalid for waveform ISR)
+            stopWaveform((uint8_t)s_pins[i]);
+            digitalWrite(s_pins[i], HIGH);
         } else {
             uint32_t high_ccys = (s_period_ccys * (uint32_t)out) / MOT_MAX;
-            if (high_ccys > s_period_ccys) high_ccys = s_period_ccys;
+            if (high_ccys < min_pulse_ccys) high_ccys = min_pulse_ccys;
+            if (high_ccys > s_period_ccys - min_pulse_ccys) {
+                high_ccys = s_period_ccys - min_pulse_ccys;
+            }
             uint32_t low_ccys = s_period_ccys - high_ccys;
 
-            // Stagger motor turn-on edges by 0/90/180/270 deg relative to M1
-            int8_t   align_pin = (i == 0) ? -1 : (int8_t)s_pins[0];
-            uint32_t phase_ccys = (s_period_ccys * (uint32_t)i) / MOT_COUNT;
+            // Stagger motor turn-on edges by 0/90/180/270 deg relative to active anchor
+            int8_t   align_pin  = (ref_idx >= 0 && i != ref_idx) ? (int8_t)s_pins[ref_idx] : -1;
+            uint32_t phase_ccys = (align_pin >= 0)
+                                  ? ((s_period_ccys * (uint32_t)(i - ref_idx)) / MOT_COUNT)
+                                  : 0u;
             startWaveformClockCycles((uint8_t)s_pins[i],
                                      high_ccys, low_ccys, 0,
                                      align_pin, phase_ccys, true);

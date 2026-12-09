@@ -86,13 +86,18 @@ static inline float deg2rad(float d) {
     return d * DEG_TO_RAD_F;
 }
 
-static void apply_live_params(uint8_t /*changed_id*/) {
+static void apply_live_params(uint8_t changed_id) {
     const float fast_dt = 1.0f / (float)ESP8266_MPFC_RATE_LOOP_HZ;
     const float att_dt  = 1.0f / (float)ESP8266_MPFC_ATT_HZ;
 
+    bool update_notch = (changed_id == PARAM_GYRO_NOTCH_HZ) ||
+                        (changed_id == PARAM_GYRO_NOTCH_BW) ||
+                        (changed_id == 0xFFu);
     for (int a = 0; a < 3; a++) {
-        notch_init(&s_notch_g[a], g_params.gyro_notch_hz,
-                   g_params.gyro_notch_bw, (float)ESP8266_MPFC_RATE_LOOP_HZ);
+        if (update_notch) {
+            notch_init(&s_notch_g[a], g_params.gyro_notch_hz,
+                       g_params.gyro_notch_bw, (float)ESP8266_MPFC_RATE_LOOP_HZ);
+        }
         pt1_set_cutoff(&s_lpf_g[a], g_params.gyro_lpf_hz, fast_dt);
     }
 
@@ -281,7 +286,13 @@ static void slot_radio_sm(float /*dt_s*/, uint32_t /*now_us*/) {
             led_set_pattern(LED_PAT_BOOT_CAL);
             if (mpu_calibrate(500)) {
                 mpu_get_bias(g_params.gyro_bias_dps);
-                mahony_reset(&s_mah);
+                if (mpu_read(&s_imu)) {
+                    mpu_scale_dps_g(&s_imu, nullptr, s_accel_g);
+                    mahony_align_accel(&s_mah, s_accel_g[0], s_accel_g[1], s_accel_g[2]);
+                } else {
+                    mahony_reset(&s_mah);
+                }
+                mahony_get_attitude(&s_mah, &s_att);
             }
         }
     }
@@ -341,12 +352,28 @@ static void slot_housekeeping(float /*dt_s*/, uint32_t /*now_us*/) {
 }
 
 // -----------------------------------------------------------------------------
-// Slot 3 (20 Hz): Downlink telemetry over ESP-NOW & UDP
+// Slot 3 (20 Hz): Downlink telemetry over ESP-NOW & UDP (+ 2 Hz bench Serial)
 // -----------------------------------------------------------------------------
 static void slot_telemetry(float /*dt_s*/, uint32_t /*now_us*/) {
+    uint32_t now_ms = millis();
+
+    // Non-blocking 2 Hz USB Serial status ONLY while disarmed (zero UART cost in flight)
+    static uint8_t s_serial_div = 0;
+    if (s_sm.state == ST_DISARMED && (++s_serial_div >= 10u)) {
+        s_serial_div = 0;
+        if (Serial.availableForWrite() >= 96) {
+            Serial.printf("[MPFC] DISARM R:%+5.1f P:%+5.1f Y:%+5.1f deg | "
+                          "Vbat:%4umV | LQ:%3u%% | ArmBlk:0x%02X | Loop:%uus\r\n",
+                          s_att.roll_deg, s_att.pitch_deg, s_att.yaw_deg,
+                          (unsigned)battery_get_mv(),
+                          (unsigned)link_lq(now_ms),
+                          (unsigned)s_sm.arm_block_flags,
+                          (unsigned)s_sched.last_fast_exec_us);
+        }
+    }
+
     if (!g_params.telem_enable) return;
 
-    uint32_t now_ms = millis();
     uint16_t applied_mot[MOT_COUNT];
     motors_get_applied(applied_mot);
 
@@ -380,31 +407,49 @@ void setup() {
     system_update_cpu_freq(160);
 
     Serial.begin(115200);
+    Serial.println();
+    Serial.println(F("[MPFC] ESP8266 + MPU6050 Flight Controller booting @ 160 MHz"));
     led_init(16, true);
     led_set_pattern(LED_PAT_BOOT_CAL);
     led_update(millis());
 
     // 2. Load persisted params (or safe defaults on first boot / CRC mismatch)
     bool loaded = params_load();
+    Serial.printf("[MPFC] Params: %s\r\n", loaded ? "EEPROM CRC OK" : "Defaults applied");
 
     // 3. Initialize motors & battery monitor
     motors_init(MOTOR_PINS, g_params.motor_deadband);
     motors_set_trim(g_params.motor_trim);
     battery_init(g_params.adc_scale_mv, g_params.batt_warn_mv, g_params.batt_crit_mv);
 
-    // 4. Initialize WiFi in STA mode with modem sleep disabled for jitter-free ESP-NOW
+    // 4. Initialize WiFi with modem sleep disabled for low-jitter ESP-NOW + SoftAP UDP
     WiFi.persistent(false);
-    WiFi.mode(WIFI_STA);
+    uint8_t wifi_ch = (g_params.wifi_channel >= 1u && g_params.wifi_channel <= 13u)
+                      ? g_params.wifi_channel : 1u;
+    if (g_params.telem_enable) {
+        WiFi.mode(WIFI_AP_STA);
+        WiFi.disconnect();
+        WiFi.softAP("MPFC-DRONE", "mpfc1234", wifi_ch, false, 2);
+    } else {
+        WiFi.mode(WIFI_STA);
+        WiFi.disconnect();
+    }
     WiFi.setSleepMode(WIFI_NONE_SLEEP);
     WiFi.setOutputPower(17.5f);
-    WiFi.disconnect();
-    link_init(g_params.ground_mac, g_params.wifi_channel);
+    link_init(g_params.ground_mac, wifi_ch);
     if (g_params.telem_enable) {
         udp_telem_init(MPFC_UDP_PORT, apply_live_params);
+    }
+    Serial.printf("[MPFC] Drone STA MAC (for ESP-NOW TX): %s | Ch: %u\r\n",
+                  WiFi.macAddress().c_str(), (unsigned)wifi_ch);
+    if (g_params.telem_enable) {
+        Serial.printf("[MPFC] SoftAP 'MPFC-DRONE' up at %s:%u\r\n",
+                      WiFi.softAPIP().toString().c_str(), (unsigned)MPFC_UDP_PORT);
     }
 
     // 5. Initialize MPU6050; blink fault code safely if sensor is disconnected
     while (!mpu_init(4, 5)) {
+        Serial.println(F("[MPFC] FAULT: MPU6050 not detected on SDA=GPIO4 SCL=GPIO5! Retrying..."));
         led_set_pattern(LED_PAT_FAULT);
         for (int i = 0; i < 20; i++) {
             led_update(millis());
@@ -418,10 +463,17 @@ void setup() {
                  g_params.gyro_bias_dps[1],
                  g_params.gyro_bias_dps[2]);
     delay(300);
-    if (mpu_calibrate(1000)) {
+    bool cal_ok = mpu_calibrate(1000);
+    if (cal_ok) {
         mpu_get_bias(g_params.gyro_bias_dps);
         if (!loaded) params_save();
     }
+    Serial.printf("[MPFC] MPU6050 ready | Cal:%s | Bias:[%+.2f, %+.2f, %+.2f] dps | Vbat:%umV\r\n",
+                  cal_ok ? "OK" : "SKIP(motion)",
+                  g_params.gyro_bias_dps[0],
+                  g_params.gyro_bias_dps[1],
+                  g_params.gyro_bias_dps[2],
+                  (unsigned)battery_get_mv());
 
     // 7. Initialize filters, attitude estimator, cascade PIDs, and state machine
     const float fast_dt = 1.0f / (float)ESP8266_MPFC_RATE_LOOP_HZ;
@@ -432,6 +484,10 @@ void setup() {
         pt1_init(&s_lpf_g[a], g_params.gyro_lpf_hz, fast_dt);
     }
     mahony_init(&s_mah, g_params.mah_kp, g_params.mah_ki);
+    if (mpu_read(&s_imu)) {
+        mpu_scale_dps_g(&s_imu, nullptr, s_accel_g);
+        mahony_align_accel(&s_mah, s_accel_g[0], s_accel_g[1], s_accel_g[2]);
+    }
     mahony_get_attitude(&s_mah, &s_att);
 
     // Rate PID outputs in mixer units (-400..+400), I-term clamped to +/-180

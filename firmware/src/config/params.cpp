@@ -211,7 +211,7 @@ bool params_set_by_id(uint8_t id, float val) {
             if (!clamp_check(val, 50.0f, 1000.0f, &v)) return false;
             g_params.fs_hold_ms = (uint16_t)v; return true;
         case PARAM_FS_DISARM_MS:
-            if (!clamp_check(val, 300.0f, 5000.0f, &v)) return false;
+            if (!clamp_check(val, 600.0f, 5000.0f, &v)) return false;
             g_params.fs_disarm_ms = (uint16_t)v; return true;
         case PARAM_TRIM_M1:
         case PARAM_TRIM_M2:

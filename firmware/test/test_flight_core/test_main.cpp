@@ -78,6 +78,8 @@ static int test_params_persistence_and_bounds(void) {
     CHECK(!params_set_by_id(PARAM_KP_RATE, -5.0f));   // Negative PID rejected
     CHECK(!params_set_by_id(PARAM_KP_RATE, 9999.0f)); // Out-of-bounds rejected
     CHECK(!params_set_by_id(PARAM_KP_RATE, NAN));     // NaN rejected
+    CHECK(!params_set_by_id(PARAM_FS_DISARM_MS, 400.0f));  // Must exceed 500ms fs_level_ms
+    CHECK(params_set_by_id(PARAM_FS_DISARM_MS, 1200.0f));
 
     float v = 0.0f;
     CHECK(params_get_by_id(PARAM_KP_RATE, &v) && fabsf(v - 72.0f) < 1e-4f);
@@ -141,6 +143,18 @@ static int test_mahony_attitude(void) {
     mahony_get_attitude(&m, &att);
     CHECK(fabsf(att.roll_deg - 10.0f) < 0.5f);
     CHECK(fabsf(att.pitch_deg) < 0.5f);
+
+    // Instant gravity alignment at boot/re-cal (+12 deg roll, -8 deg pitch)
+    float r_align =  12.0f * 0.0174532925f;
+    float p_align =  -8.0f * 0.0174532925f;
+    mahony_align_accel(&m,
+                       -sinf(p_align),
+                        cosf(p_align) * sinf(r_align),
+                        cosf(p_align) * cosf(r_align));
+    mahony_get_attitude(&m, &att);
+    CHECK(fabsf(att.roll_deg  - 12.0f) < 0.05f);
+    CHECK(fabsf(att.pitch_deg - (-8.0f)) < 0.05f);
+    CHECK(fabsf(att.yaw_deg) < 0.05f);
 
     // Zero accel vector must never produce NaN
     mahony_update(&m, 0.1f, -0.1f, 0.05f, 0.0f, 0.0f, 0.0f, 0.004f, true);
@@ -233,6 +247,14 @@ static int test_state_machine_and_failsafe_ladder(void) {
     // Failsafe Stage 3 (t=2500 ms, +1500 ms): auto-disarms & cuts motors to 0
     CHECK(sm_update(&sm, 2500, &in, mid_thr) == ST_DISARMED);
     CHECK(sm_failsafe_throttle(&sm, 2500) == 0);
+
+    // Guard against misconfigured fs_disarm_ms <= fs_level_ms (no unsigned underflow)
+    sm.state = ST_FAILSAFE;
+    sm.failsafe_enter_ms = 3000;
+    sm.last_good_throttle = 450;
+    sm.fs_level_ms = 500;
+    sm.fs_disarm_ms = 400;
+    CHECK(sm_failsafe_throttle(&sm, 3550) == 0);
     return 0;
 }
 

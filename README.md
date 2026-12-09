@@ -41,7 +41,11 @@ parameter tuning**.
     32-bit FNV-1a checksum and bounds-checked parameter ID accessors.
   - `test/test_flight_core/test_main.cpp` — Host unit & closed-loop sign tests.
 - **`tools/telemetry.py`** — Ground-station CLI for live UDP telemetry display,
-  CSV flight logging, and OTA parameter tuning.
+  CSV flight logging, and OTA parameter tuning (connect to SoftAP `MPFC-DRONE` /
+  `mpfc1234`, `192.168.4.1:14550`).
+- **`tools/espnow_transmitter/espnow_transmitter.ino`** — Companion ESP8266
+  ESP-NOW ground transmitter & live telemetry receiver sketch (100 Hz control
+  frames on Channel 1, with 15% bench-cap enabled by default).
 
 ## Quick Start
 

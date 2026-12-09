@@ -108,6 +108,7 @@ uint16_t sm_failsafe_throttle(const fc_sm_t *s, uint32_t now_ms) {
     // Stage 2 (fs_level_ms .. fs_disarm_ms): smooth linear decay to gentle touchdown
     const uint16_t end_thr = 180u;
     if (start_thr <= end_thr) return start_thr;
+    if (s->fs_disarm_ms <= s->fs_level_ms) return end_thr;
 
     uint32_t ramp_span = (uint32_t)(s->fs_disarm_ms - s->fs_level_ms);
     if (ramp_span == 0) return end_thr;

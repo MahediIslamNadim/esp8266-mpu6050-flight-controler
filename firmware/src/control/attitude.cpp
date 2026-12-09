@@ -22,6 +22,31 @@ void mahony_reset(mahony_t *m) {
     m->iz = 0.0f;
 }
 
+void mahony_align_accel(mahony_t *m, float ax, float ay, float az) {
+    if (!m) return;
+    mahony_reset(m);
+    float norm_sq = ax * ax + ay * ay + az * az;
+    if (norm_sq < 1e-6f) return;
+
+    float inv = 1.0f / sqrtf(norm_sq);
+    ax *= inv;
+    ay *= inv;
+    az *= inv;
+
+    float roll  = atan2f(ay, az);
+    float pitch = atan2f(-ax, sqrtf(ay * ay + az * az));
+
+    float cr = cosf(0.5f * roll);
+    float sr = sinf(0.5f * roll);
+    float cp = cosf(0.5f * pitch);
+    float sp = sinf(0.5f * pitch);
+
+    m->q0 =  cp * cr;
+    m->q1 =  cp * sr;
+    m->q2 =  sp * cr;
+    m->q3 = -sp * sr;
+}
+
 void mahony_update(mahony_t *m,
                    float gx, float gy, float gz,
                    float ax, float ay, float az,

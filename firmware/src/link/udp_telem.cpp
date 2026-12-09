@@ -9,7 +9,7 @@ bool udp_telem_has_init = false;
 
 static WiFiUDP                s_udp;
 static uint16_t               s_port      = MPFC_UDP_PORT;
-static IPAddress              s_dest_ip(255, 255, 255, 255);
+static IPAddress              s_dest_ip(192, 168, 4, 255);
 static uint16_t               s_dest_port = MPFC_UDP_PORT;
 static udp_param_changed_cb_t s_on_change = nullptr;
 
@@ -49,10 +49,11 @@ void udp_telem_poll(bool is_disarmed) {
     IPAddress remote_ip = s_udp.remoteIP();
     uint16_t  remote_port = s_udp.remotePort();
 
-    // Remember ground station address for unicast telemetry
+    // Remember ground station IP for unicast telemetry on `s_port` (do not
+    // overwrite `s_dest_port` with ephemeral source ports from one-shot CLI calls).
     if (remote_ip != INADDR_NONE) {
         s_dest_ip = remote_ip;
-        s_dest_port = remote_port;
+        s_dest_port = s_port;
     }
 
     if (rd != (int)sizeof(mpfc_param_pkt_t)) return;
@@ -103,6 +104,9 @@ void udp_telem_poll(bool is_disarmed) {
 
 bool telem_push_packet(const mpfc_telem_pkt_t *pkt) {
     if (!udp_telem_has_init || !pkt) return false;
+    // Skip WiFi UDP TX when no ground client is connected to SoftAP so pure
+    // ESP-NOW flights incur zero 1 Mbps broadcast airtime.
+    if (WiFi.softAPgetStationNum() == 0) return false;
     if (s_udp.beginPacket(s_dest_ip, s_dest_port) == 0) return false;
     s_udp.write((const uint8_t *)pkt, sizeof(*pkt));
     return s_udp.endPacket() == 1;

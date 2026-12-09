@@ -22,6 +22,7 @@ typedef struct {
 
 void mahony_init(mahony_t *m, float kp, float ki);
 void mahony_reset(mahony_t *m);
+void mahony_align_accel(mahony_t *m, float ax, float ay, float az);
 
 // gx..gz in rad/s; ax..az in g (or raw LSB — normalized internally when valid).
 // If accel_in_g is true, gravity correction is gated to [0.4g .. 1.8g] so linear
