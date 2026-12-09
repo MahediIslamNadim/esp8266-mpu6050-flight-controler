@@ -1,0 +1,26 @@
+# PlatformIO & build artifacts
+.pio/
+build/
+dist/
+target/
+*.o
+*.a
+*.elf
+*.bin
+*.hex
+*.map
+*.out
+a.out
+
+# Python virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.csv
+*.log
+
+# Editor / OS files
+.vscode/
+.idea/
+.DS_Store
