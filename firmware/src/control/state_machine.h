@@ -19,7 +19,8 @@ typedef enum {
     ARM_GYRO_MOVING    = (1u << 3),
     ARM_LOW_BATT       = (1u << 4),
     ARM_IMU_FAULT      = (1u << 5),
-    ARM_SWITCH_LATCHED = (1u << 6)
+    ARM_SWITCH_LATCHED = (1u << 6),
+    ARM_CAL_REQUIRED   = (1u << 7)
 } arm_block_flags_t;
 
 #define FS_DEFAULT_HOLD_MS   200u
@@ -32,6 +33,7 @@ typedef enum {
 typedef struct {
     bool     link_ok;
     bool     imu_ok;
+    bool     imu_calibrated;        // Fresh, successful motionless gyro calibration
     bool     arm_switch;
     uint16_t throttle_ch;      // 200..1800
     float    abs_roll_deg;

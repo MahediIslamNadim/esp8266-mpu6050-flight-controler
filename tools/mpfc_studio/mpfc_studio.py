@@ -379,7 +379,7 @@ class StudioApp:
         self._tune_button(top, "Export JSON", self.export_profile, 1, 0)
         self._tune_button(top, "Import JSON", self.import_profile, 1, 1)
         self._tune_button(top, "Restore defaults", self.restore_defaults, 1, 2)
-        ttk.Label(top, text="Live SET works while armed; SAVE requires DISARMED state.",
+        ttk.Label(top, text="SET and SAVE require DISARMED state; GET is always available.",
                   style="Muted.TLabel").grid(row=1, column=3, columnspan=4, sticky="w", padx=8)
 
         self.banner = ttk.Label(f, textvariable=self.v_banner, style="Muted.TLabel",
@@ -687,7 +687,7 @@ class StudioApp:
             text = "DEMO MODE — simulated firmware, no hardware connected."
             colour = ACCENT
         elif state == "ARMED":
-            text = "⚠ ARMED — live tuning allowed, but SAVE TO EEPROM is blocked. Props on: keep clear!"
+            text = "⚠ ARMED — parameter SET and EEPROM SAVE are blocked. Disarm before tuning."
             colour = BAD
         elif state == "FAILSAFE":
             text = "⚠ FAILSAFE — disarm and cycle the ARM switch before saving parameters."
@@ -696,7 +696,7 @@ class StudioApp:
             text = "✓ DISARMED — safe to write parameters and commit them to EEPROM."
             colour = GOOD
         else:
-            text = "Link status unknown — start telemetry listening before using SAVE TO EEPROM."
+            text = "Link status unknown — start telemetry listening and confirm DISARMED before writing."
             colour = WARN
         self.v_banner.set(text)
         self.banner.configure(foreground=colour, background=PANEL)
@@ -880,7 +880,15 @@ class StudioApp:
             lambda c: (self.job_q.put(("param_value", spec.pid, c.get(spec))),
                        self.log_q.put(("ok", f"{spec.name} read"))))
 
+    def _param_write_allowed(self):
+        if self.demo or self.last_state == "DISARMED":
+            return True
+        self.log("err", "WRITE blocked: telemetry must confirm DISARMED before changing parameters.")
+        return False
+
     def write_one(self, spec):
+        if not self._param_write_allowed():
+            return
         val = self._row_value(spec.pid)
         if val is None:
             self.log("err", f"{spec.name}: invalid value ({spec.minimum:g}..{spec.maximum:g})")
@@ -894,14 +902,13 @@ class StudioApp:
         self._run_param_job(f"write {spec.name}", work)
 
     def write_changed(self):
+        if not self._param_write_allowed():
+            return
         pids = sorted(self.edited)
         if not pids:
             self.log("warn", "Nothing to write — edit a slider/value first.")
             return
-        if self.last_state == "ARMED" and not messagebox.askyesno(
-                "Live tuning while armed", "The drone is ARMED. Apply these changes live?\n"
-                                           "Only change one gain at a time, by small steps."):
-            return
+        self.log("info", "Props off: apply one small change at a time and re-check control directions.")
         pairs = [(pid, self._row_value(pid)) for pid in pids]
         if any(v is None for _, v in pairs):
             self.log("err", "Some edited values are invalid; fix them before writing.")

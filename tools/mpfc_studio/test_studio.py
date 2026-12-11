@@ -72,7 +72,8 @@ class TestWireCompatibility(unittest.TestCase):
     def test_arm_flags(self):
         self.assertEqual(core.decode_arm_flags(0), "READY")
         self.assertIn("ARM SWITCH LATCHED", core.decode_arm_flags(1 << 6))
-        self.assertEqual(len(core.ARM_FLAGS), 7)
+        self.assertIn("CALIBRATION REQUIRED", core.decode_arm_flags(1 << 7))
+        self.assertEqual(len(core.ARM_FLAGS), 8)
 
 
 class TestFirmwareBounds(unittest.TestCase):
@@ -247,7 +248,7 @@ class TestUdpIntegration(unittest.TestCase):
             rx.stop()
             fw.stop()
 
-    def test_save_rejected_while_armed(self):
+    def test_set_and_save_rejected_while_armed(self):
         param_port, telem_port = free_port(), free_port()
         fw = core.DemoFirmware(param_port=param_port, telem_port=telem_port, state_id=1)
         fw.start()
@@ -257,6 +258,10 @@ class TestUdpIntegration(unittest.TestCase):
                 client.save()
             self.assertIn("DISARM", str(ctx.exception))
             self.assertFalse(fw.saved)
+            with self.assertRaises(core.ParamError) as ctx:
+                client.set(core.PARAM_BY_NAME["kp_rate"], 61.0)
+            self.assertIn("DISARM", str(ctx.exception))
+            self.assertEqual(fw.values["kp_rate"], 55.0)
         finally:
             fw.stop()
 

@@ -110,16 +110,19 @@ Wire format (implemented in `mpfc_core.py`, verified against
    edits that have **not** been written yet.
 3. Change **one gain at a time, by small steps**: *slider* (quantized to the
    parameter's resolution) or *numeric entry*, then **Apply** or
-   **↑ WRITE CHANGED**. Live `SET` takes effect immediately (also while armed),
-   via `apply_live_params()` in the firmware.
+   **↑ WRITE CHANGED**. `SET` takes effect immediately via
+   `apply_live_params()`, but both the GUI and firmware reject it unless the
+   craft is **DISARMED**. Props must remain off during editing.
 4. Watch the attitude/motor charts and `LOOP TIME` for oscillation. Use
    **Export JSON** to save a known-good tune, **Import JSON** to review it
    (import never writes automatically).
 5. **💾 SAVE TO EEPROM** commits the live values to flash — deliberately blocked
    unless telemetry shows `DISARMED` (flash erase/write stalls the CPU for
    several ms; the firmware rejects SAVE while armed anyway).
-6. Repeat on a tethered hover, then free hover; log with *CSV log* for offline
-   review. `Restore defaults` only loads the editor, it does not transmit.
+6. Re-test each saved change, progressing from the bench to a tethered hover
+   and then free hover only after every earlier gate passes. Disarm before each
+   further edit and log flights with *CSV log* for offline review.
+   `Restore defaults` only loads the editor, it does not transmit.
 
 Parameter limits come straight from `firmware/src/config/params.cpp`
 (`params_set_by_id()`); the test suite parses that file and fails if the GUI

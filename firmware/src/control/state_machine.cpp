@@ -1,5 +1,6 @@
 #include "state_machine.h"
 
+#include <math.h>
 #include <string.h>
 
 void sm_init(fc_sm_t *s, uint16_t fs_level_ms, uint16_t fs_disarm_ms) {
@@ -37,10 +38,13 @@ uint8_t sm_eval_arm_checks(const fc_sm_t *s, const sm_inputs_t *in) {
     uint8_t flags = ARM_OK;
     if (!in->link_ok)                                flags |= ARM_NO_LINK;
     if (!in->imu_ok)                                 flags |= ARM_IMU_FAULT;
+    if (!in->imu_calibrated)                         flags |= ARM_CAL_REQUIRED;
     if (in->throttle_ch > ARM_MAX_THROTTLE_CH)       flags |= ARM_THROTTLE_HIGH;
-    if (in->abs_roll_deg > ARM_MAX_TILT_DEG ||
+    if (!isfinite(in->abs_roll_deg) || !isfinite(in->abs_pitch_deg) ||
+        in->abs_roll_deg > ARM_MAX_TILT_DEG ||
         in->abs_pitch_deg > ARM_MAX_TILT_DEG)        flags |= ARM_NOT_LEVEL;
-    if (in->gyro_norm_dps > ARM_MAX_GYRO_DPS)        flags |= ARM_GYRO_MOVING;
+    if (!isfinite(in->gyro_norm_dps) ||
+        in->gyro_norm_dps > ARM_MAX_GYRO_DPS)        flags |= ARM_GYRO_MOVING;
     if (in->batt_mv < in->batt_arm_min_mv)           flags |= ARM_LOW_BATT;
     if (!s->saw_switch_off)                          flags |= ARM_SWITCH_LATCHED;
     return flags;
@@ -50,8 +54,10 @@ fc_state_t sm_update(fc_sm_t *s, uint32_t now_ms, const sm_inputs_t *in,
                      uint16_t current_throttle_0_1000) {
     if (!s || !in) return ST_DISARMED;
 
-    // Immediate safety kill on IMU failure in any state
-    if (!in->imu_ok) {
+    // Immediate safety kill on IMU failure or a non-finite estimator input.
+    // Comparisons with NaN are false, so finite checks must be explicit.
+    if (!in->imu_ok || !isfinite(in->abs_roll_deg) ||
+        !isfinite(in->abs_pitch_deg) || !isfinite(in->gyro_norm_dps)) {
         sm_force_disarm(s);
         s->arm_block_flags = sm_eval_arm_checks(s, in);
         return s->state;

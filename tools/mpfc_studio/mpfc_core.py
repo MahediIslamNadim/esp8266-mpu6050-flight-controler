@@ -55,6 +55,7 @@ ARM_FLAGS = (
     (1 << 4, "LOW BATT"),
     (1 << 5, "IMU FAULT"),
     (1 << 6, "ARM SWITCH LATCHED"),
+    (1 << 7, "GYRO CALIBRATION REQUIRED"),
 )
 
 def _app_dir() -> Path:
@@ -288,7 +289,7 @@ class ParamClient:
             return "SAVE rejected: DISARM the drone before writing EEPROM"
         name = PARAM_BY_ID.get(param_id)
         label = name.name if name else f"id {param_id}"
-        return f"SET rejected for {label}: value out of bounds or unknown ID"
+        return f"SET rejected for {label}: DISARM the drone; also check bounds and parameter ID"
 
     def get(self, spec: ParamSpec) -> float:
         return self.transaction(PARAM_CMD_GET, spec.pid)
@@ -644,8 +645,12 @@ class DemoFirmware(threading.Thread):
                 ok, reply_val = True, self.values[spec.name]
             else:
                 try:
-                    self.values[spec.name] = validate_value(spec, val)
-                    ok, reply_val = True, self.values[spec.name]
+                    value = validate_value(spec, val)
+                    if self.state_id != 0:
+                        ok = False  # match firmware: SET is disarmed-only too
+                    else:
+                        self.values[spec.name] = value
+                        ok, reply_val = True, value
                 except ValueError:
                     ok = False
         if ok:

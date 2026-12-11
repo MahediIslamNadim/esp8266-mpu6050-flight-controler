@@ -130,6 +130,11 @@ Total < 40 % CPU @160 MHz → safe margin against WiFi task.
 
 ## 7. Implementation status
 
+Implementation completeness is not product validation. The current repository is
+a development prototype with a **NO-GO market-launch status**; see
+`docs/LAUNCH_READINESS.md` for the target-hardware, security, flight-test,
+production, and regulatory evidence still required.
+
 The complete, compiler-verified v1 firmware implementation matching §2–§6 ships
 in `firmware/src/`, accompanied by host unit tests in
 `firmware/test/test_flight_core/`, the ground telemetry/parameter CLI in

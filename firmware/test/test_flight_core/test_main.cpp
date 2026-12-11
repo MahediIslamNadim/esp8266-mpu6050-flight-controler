@@ -44,6 +44,16 @@ static int test_protocol_and_crc(void) {
     ctrl.ch[2] = 1999;
     mpfc_ctrl_finalize(&ctrl);
     CHECK(!mpfc_ctrl_validate(&ctrl));
+    ctrl.ch[2] = 200;
+
+    // Unknown modes/flags must not bypass SAFE throttle handling.
+    ctrl.mode = 99;
+    mpfc_ctrl_finalize(&ctrl);
+    CHECK(!mpfc_ctrl_validate(&ctrl));
+    ctrl.mode = MPFC_MODE_SAFE;
+    ctrl.flags |= 0x80u;
+    mpfc_ctrl_finalize(&ctrl);
+    CHECK(!mpfc_ctrl_validate(&ctrl));
 
     // Sequence wrap-around (254 -> 255 -> 0 -> 1)
     CHECK(mpfc_seq_is_newer(11, 10));
@@ -206,6 +216,7 @@ static int test_state_machine_and_failsafe_ladder(void) {
     sm_inputs_t in;
     in.link_ok         = true;
     in.imu_ok          = true;
+    in.imu_calibrated  = true;
     in.arm_switch      = true;   // Powered up with switch already ON -> must block!
     in.throttle_ch     = 200;
     in.abs_roll_deg    = 2.0f;
@@ -222,8 +233,14 @@ static int test_state_machine_and_failsafe_ladder(void) {
     CHECK(sm_update(&sm, 120, &in, 0) == ST_DISARMED);
     CHECK(sm.arm_block_flags == ARM_OK);
 
-    // High throttle blocks arming
+    // A skipped/failed motionless gyro calibration must block arming.
     in.arm_switch = true;
+    in.imu_calibrated = false;
+    CHECK(sm_update(&sm, 130, &in, 0) == ST_DISARMED);
+    CHECK((sm.arm_block_flags & ARM_CAL_REQUIRED) != 0);
+    in.imu_calibrated = true;
+
+    // High throttle blocks arming
     in.throttle_ch = 500;
     CHECK(sm_update(&sm, 140, &in, 0) == ST_DISARMED);
     CHECK((sm.arm_block_flags & ARM_THROTTLE_HIGH) != 0);
@@ -255,6 +272,12 @@ static int test_state_machine_and_failsafe_ladder(void) {
     sm.fs_level_ms = 500;
     sm.fs_disarm_ms = 400;
     CHECK(sm_failsafe_throttle(&sm, 3550) == 0);
+
+    // NaN attitude/gyro inputs can never slip through ordinary comparisons.
+    sm.state = ST_ARMED;
+    in.abs_roll_deg = NAN;
+    CHECK(sm_update(&sm, 3600, &in, 450) == ST_DISARMED);
+    CHECK((sm.arm_block_flags & ARM_NOT_LEVEL) != 0);
     return 0;
 }
 

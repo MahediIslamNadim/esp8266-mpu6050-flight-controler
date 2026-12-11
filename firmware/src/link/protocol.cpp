@@ -22,6 +22,10 @@ bool mpfc_ctrl_validate(const mpfc_ctrl_pkt_t *pkt) {
     if (!pkt || pkt->magic != MPFC_CTRL_MAGIC) return false;
     uint8_t expected = mpfc_crc8((const uint8_t *)pkt, sizeof(*pkt) - 1u);
     if (expected != pkt->crc8) return false;
+    if (pkt->mode > MPFC_MODE_LAUNCH) return false;
+    // Reject reserved flag bits instead of silently accepting a future/incompatible frame.
+    const uint8_t known_flags = MPFC_FLAG_ARM | MPFC_FLAG_CALIBRATE | MPFC_FLAG_BENCH_CAP;
+    if ((pkt->flags & (uint8_t)~known_flags) != 0u) return false;
     for (uint8_t i = 0; i < MPFC_CH_MAX; i++) {
         if (pkt->ch[i] < MPFC_CH_MIN_VAL || pkt->ch[i] > MPFC_CH_MAX_VAL) {
             return false;

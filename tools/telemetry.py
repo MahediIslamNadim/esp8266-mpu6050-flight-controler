@@ -140,7 +140,7 @@ def send_param_req(host: str, port: int, cmd: int, param_id: int, val: float = 0
     if rcmd == PARAM_CMD_ACK:
         print(f"ACK param_id={rpid} value={rval:.4f}")
     else:
-        print(f"ERR param_id={rpid} (check bounds or disarm before --save)", file=sys.stderr)
+        print(f"ERR param_id={rpid} (check bounds or disarm before --set/--save)", file=sys.stderr)
         sys.exit(1)
 
 
@@ -205,7 +205,7 @@ def main() -> None:
     ap.add_argument("--listen", action="store_true", help="Stream incoming UDP telemetry")
     ap.add_argument("--csv", default=None, help="Optional CSV file path when using --listen")
     ap.add_argument("--get", metavar="PARAM", help="Read parameter by name or ID")
-    ap.add_argument("--set", nargs=2, metavar=("PARAM", "VAL"), help="Write parameter live")
+    ap.add_argument("--set", nargs=2, metavar=("PARAM", "VAL"), help="Write parameter (disarmed only)")
     ap.add_argument("--save", action="store_true", help="Commit parameters to EEPROM (disarmed only)")
     ap.add_argument("--list-params", action="store_true", help="List tunable parameter names")
     ap.add_argument("--self-test", action="store_true", help="Run wire-format self-test")

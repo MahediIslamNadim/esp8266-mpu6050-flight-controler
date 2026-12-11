@@ -51,6 +51,15 @@ parameter tuning**.
   parameters, 20 Hz telemetry charts, CSV logging and JSON tuning profiles.
   See `tools/mpfc_studio/README.md`.
 
+## Development Status
+
+**Research/development prototype — not yet approved for market launch or
+unsupported free flight.** Native and desktop-tool tests are available, but the
+repository does not contain the target-hardware timing, electrical, flight,
+security, production, or regulatory evidence required for a commercial release.
+See the explicit NO-GO decision, fixed safety issues, and release gates in
+[`docs/LAUNCH_READINESS.md`](docs/LAUNCH_READINESS.md).
+
 ## Quick Start
 
 ```bash

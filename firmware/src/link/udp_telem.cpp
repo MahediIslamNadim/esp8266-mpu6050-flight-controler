@@ -75,7 +75,9 @@ void udp_telem_poll(bool is_disarmed) {
             break;
 
         case MPFC_PARAM_CMD_SET:
-            if (params_set_by_id(req.param_id, req.value)) {
+            // A malformed/hostile tuning packet must never alter PID, filter,
+            // battery or failsafe settings while the propellers can be powered.
+            if (is_disarmed && params_set_by_id(req.param_id, req.value)) {
                 if (s_on_change) s_on_change(req.param_id);
                 params_get_by_id(req.param_id, &current_val);
                 send_param_reply(remote_ip, remote_port,

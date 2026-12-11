@@ -76,6 +76,7 @@ static uint16_t        s_last_thr_cmd   = 0;
 static mixer_out_t     s_mix_out        = {{0, 0, 0, 0}};
 static uint8_t         s_consec_imu_err = 0;
 static bool            s_imu_healthy    = false;
+static bool            s_imu_calibrated = false;
 static uint8_t         s_telem_seq      = 0;
 
 static uint32_t clock_micros(void) {
@@ -141,6 +142,7 @@ static void slot_fast_control(float dt_s, uint32_t /*now_us*/) {
         }
         if (s_consec_imu_err >= 20u) {
             s_imu_healthy = false;
+            s_imu_calibrated = false;  // Require a fresh still calibration after bus fault
             motors_off();
             sm_force_disarm(&s_sm);
         }
@@ -274,6 +276,7 @@ static void slot_fast_control(float dt_s, uint32_t /*now_us*/) {
 static void slot_radio_sm(float /*dt_s*/, uint32_t /*now_us*/) {
     uint32_t now_ms = millis();
     mpfc_ctrl_pkt_t pkt;
+    static bool cal_flag_prev = false;
 
     while (link_poll_ctrl(&pkt)) {
         s_ctrl = pkt;
@@ -281,19 +284,27 @@ static void slot_radio_sm(float /*dt_s*/, uint32_t /*now_us*/) {
         s_last_ctrl_ms = now_ms;
         sm_on_link_packet(&s_sm, now_ms);
 
-        // Allow on-demand gyro re-calibration ONLY when safely disarmed
-        if (s_sm.state == ST_DISARMED && (pkt.flags & MPFC_FLAG_CALIBRATE)) {
+        // Calibration is a blocking operation: run once per request rising edge,
+        // never five times for the transmitter's repeated request frames.
+        bool cal_flag = (pkt.flags & MPFC_FLAG_CALIBRATE) != 0u;
+        bool cal_requested = cal_flag && !cal_flag_prev;
+        cal_flag_prev = cal_flag;
+        if (s_sm.state == ST_DISARMED && cal_requested) {
             led_set_pattern(LED_PAT_BOOT_CAL);
-            if (mpu_calibrate(500)) {
+            bool cal_ok = mpu_calibrate(500);
+            s_imu_calibrated = cal_ok;
+            if (cal_ok) {
                 mpu_get_bias(g_params.gyro_bias_dps);
                 if (mpu_read(&s_imu)) {
                     mpu_scale_dps_g(&s_imu, nullptr, s_accel_g);
                     mahony_align_accel(&s_mah, s_accel_g[0], s_accel_g[1], s_accel_g[2]);
                 } else {
+                    s_imu_calibrated = false;
                     mahony_reset(&s_mah);
                 }
                 mahony_get_attitude(&s_mah, &s_att);
             }
+            Serial.printf("[MPFC] Gyro recalibration: %s\r\n", cal_ok ? "OK" : "FAILED (keep craft still)");
         }
     }
 
@@ -307,6 +318,7 @@ static void slot_radio_sm(float /*dt_s*/, uint32_t /*now_us*/) {
     sm_inputs_t sm_in;
     sm_in.link_ok         = link_fresh;
     sm_in.imu_ok          = s_imu_healthy;
+    sm_in.imu_calibrated  = s_imu_calibrated;
     sm_in.arm_switch      = s_have_ctrl && ((s_ctrl.flags & MPFC_FLAG_ARM) != 0u) &&
                             (s_ctrl.mode != MPFC_MODE_DISARMED);
     sm_in.throttle_ch     = s_have_ctrl ? s_ctrl.ch[2] : MPFC_CH_MAX_VAL;
@@ -464,12 +476,13 @@ void setup() {
                  g_params.gyro_bias_dps[2]);
     delay(300);
     bool cal_ok = mpu_calibrate(1000);
+    s_imu_calibrated = cal_ok;
     if (cal_ok) {
         mpu_get_bias(g_params.gyro_bias_dps);
         if (!loaded) params_save();
     }
     Serial.printf("[MPFC] MPU6050 ready | Cal:%s | Bias:[%+.2f, %+.2f, %+.2f] dps | Vbat:%umV\r\n",
-                  cal_ok ? "OK" : "SKIP(motion)",
+                  cal_ok ? "OK" : "BLOCKED(keep still; retry)",
                   g_params.gyro_bias_dps[0],
                   g_params.gyro_bias_dps[1],
                   g_params.gyro_bias_dps[2],
