@@ -5,8 +5,9 @@ quad** firmware in this repository. It replaces juggling between PlatformIO CLI,
 `esptool.py`, `tools/telemetry.py --set ...` and a serial monitor with one
 professional, dark-themed window.
 
-**No third-party GUI framework is required** — Python 3.10+ with `tkinter`
-(the standard python.org Windows installer includes it).
+**Run it as a standalone `MPFCStudio.exe` (recommended — no Python needed), or
+from source with Python 3.10+ and `tkinter`** (the standard python.org Windows
+installer includes tkinter).
 
 | Tab | What it does |
 |---|---|
@@ -17,7 +18,30 @@ professional, dark-themed window.
 
 ---
 
-## 1. Install (Windows 10/11)
+## 1. Get the app — two options
+
+### Option A — Standalone `MPFCStudio.exe` (no Python required)
+
+Build the single-file windowed executable once on any Windows 10/11 PC that has
+Python 3.10+:
+
+```bat
+tools\mpfc_studio\build_exe.bat
+```
+
+This produces **`tools\mpfc_studio\dist\MPFCStudio.exe`** — a self-contained app
+with the version resource and the headless self-test baked in. Copy the `.exe`
+anywhere (Desktop, USB stick); double-click to run. **Python is not needed to run
+the exe**, only to build it.
+
+- Keep the `.exe` inside this repository checkout (or under `tools\mpfc_studio\`)
+  if you want *Build with PlatformIO* to find `firmware/platformio.ini`.
+  Otherwise just use **Browse…** in the Flash tab to pick a prebuilt `.bin`.
+- Flashing still needs an esptool on the PC (`pip install esptool` or PlatformIO
+  Core); PID tuning / telemetry over WiFi need nothing extra.
+- `MPFCStudio.exe --self-test` runs the 20 headless checks (exit code 0 = pass).
+
+### Option B — Run from source (Python)
 
 1. Install **Python 3.10+** from python.org, tick *Add python.exe to PATH* and
    enable *tcl/tk and IDLE*.
@@ -27,15 +51,13 @@ professional, dark-themed window.
    ```
    or install **PlatformIO Core** (`pio`) — its bundled `esptool.py` is detected
    automatically. `pyserial` only improves COM-port descriptions.
-3. Install the USB-UART driver (**CH340** or **CP210x**, depending on the board).
-4. Double-click **`tools/mpfc_studio/start.bat`**, or:
+3. Double-click **`tools/mpfc_studio/start.bat`**, or:
    ```bat
    py -3 tools\mpfc_studio\mpfc_studio.py
    ```
-5. *(Optional)* Build a standalone `MPFCStudio.exe` with `build_exe.bat`
-   (PyInstaller, windowed, single file). Keep the `.exe` inside the repository
-   checkout so *Build with PlatformIO* finds `firmware/platformio.ini`; otherwise
-   use *Browse…* to choose a prebuilt `firmware.bin`.
+
+Either way, install the USB-UART driver (**CH340** or **CP210x**, depending on
+the board) before flashing.
 
 Try it with no hardware at all:
 
@@ -134,6 +156,7 @@ limits ever drift from the firmware.
 
 | Symptom | Fix |
 |---|---|
+| `Windows protected your PC` (SmartScreen) when launching the exe | The exe is unsigned, so SmartScreen warns on first run. Click **More info → Run anyway**. To distribute without the warning, sign the exe with a code-signing certificate (see below) |
 | No COM ports | Install CH340/CP210x driver, check Device Manager, click ↻ Refresh (`F5`); Studio falls back to the Windows serial-port registry when `pyserial` is absent |
 | `esptool not found` | `py -3 -m pip install esptool` or install PlatformIO Core |
 | `Chip probe failed` | Re-enter flash-boot (GPIO0 LOW during reset), lower baud to 115200, check 3.3 V LDO and bulk cap |
@@ -142,20 +165,34 @@ limits ever drift from the firmware.
 | `SAVE TO EEPROM` disabled | Start telemetry and disarm; cycle the ARM switch OFF → ON after a failsafe (`ARM_SWITCH_LATCHED`) |
 | WiFi clutter on channel 1 | Change `g_params.wifi_channel` in firmware AND the transmitter sketch to the same channel |
 
+**Signing the exe (optional):** an unsigned exe triggers SmartScreen and some
+antivirus heuristics. To distribute it cleanly, sign `dist\MPFCStudio.exe` with a
+code-signing certificate (and optionally set `upx=False` in `mpfc_studio.spec`,
+since UPX compression can increase false positives):
+
+```bat
+signtool sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 /a dist\MPFCStudio.exe
+```
+
 ---
 
 ## 6. Files
 
 ```
-mpfc_studio.py     GUI (tkinter, lazy import so headless tests work)
-mpfc_core.py       wire format, param catalogue, UDP client/receiver,
-                   esptool runner, profiles, settings, demo firmware
-test_studio.py     20 headless unit + UDP integration tests
-start.bat          Windows launcher
-build_exe.bat      PyInstaller build script
-mpfc_studio.spec   single-file windowed exe definition
-requirements.txt   optional esptool / pyserial / pyinstaller
+mpfc_studio.py      GUI (tkinter, lazy import so headless tests work)
+mpfc_core.py        wire format, param catalogue, UDP client/receiver,
+                    esptool runner, profiles, settings, demo firmware
+test_studio.py      20 headless unit + UDP integration tests
+start.bat           run-from-source Windows launcher
+build_exe.bat       build the standalone MPFCStudio.exe (PyInstaller)
+mpfc_studio.spec    single-file windowed exe definition
+gen_version_info.py regenerates version_info.txt from mpfc_core.VERSION
+version_info.txt    Windows version resource embedded in the exe
+requirements.txt    optional esptool / pyserial / pyinstaller
 ```
+
+`build_exe.bat` regenerates `version_info.txt`, runs PyInstaller, then verifies
+the result with `dist\MPFCStudio.exe --self-test`.
 
 Settings are persisted to `%APPDATA%\MPFCStudio\settings.json`
 (host, ports, COM port, baud, last firmware image, erase option).

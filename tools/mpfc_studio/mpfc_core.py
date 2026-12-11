@@ -79,6 +79,21 @@ FIRMWARE_DIR = REPO_ROOT / "firmware"
 DEFAULT_FIRMWARE = FIRMWARE_DIR / ".pio" / "build" / "esp12e" / "firmware.bin"
 
 
+def firmware_source(relpath: str) -> Path:
+    """Path to a firmware source file, bundled copy preferred when frozen.
+
+    PyInstaller single-file builds keep a read-only copy under
+    sys._MEIPASS/firmware/src/... so the headless self-test and parameter
+    catalogue work even when the .exe is run outside the repository.
+    """
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        bundled = Path(meipass) / "firmware" / relpath
+        if bundled.is_file():
+            return bundled
+    return FIRMWARE_DIR / relpath
+
+
 # ---------------------------------------------------------------------------
 # Wire protocol
 # ---------------------------------------------------------------------------

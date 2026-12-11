@@ -49,7 +49,8 @@ parameter tuning**.
 - **`tools/mpfc_studio/`** — **Windows desktop app** (Python + tkinter) for
   firmware flashing (esptool/PlatformIO), live OTA PID tuning of all 25
   parameters, 20 Hz telemetry charts, CSV logging and JSON tuning profiles.
-  See `tools/mpfc_studio/README.md`.
+  Build a no-Python-required **`MPFCStudio.exe`** with
+  `tools\mpfc_studio\build_exe.bat`. See `tools/mpfc_studio/README.md`.
 
 ## Development Status
 
@@ -76,7 +77,8 @@ pio test -d firmware -e native
 python3 tools/telemetry.py --listen --csv hover_log.csv
 
 # Windows: flash + PID tuning + telemetry in one desktop app
-#   tools\mpfc_studio\start.bat      (or build_exe.bat for a standalone .exe)
+#   tools\mpfc_studio\build_exe.bat   -> dist\MPFCStudio.exe  (no Python needed to run)
+#   tools\mpfc_studio\start.bat       -> run from source instead
 # Try it without hardware:
 python3 tools/mpfc_studio/mpfc_studio.py --demo
 python3 tools/mpfc_studio/mpfc_studio.py --self-test

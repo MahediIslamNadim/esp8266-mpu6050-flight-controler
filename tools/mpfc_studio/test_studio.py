@@ -78,7 +78,7 @@ class TestWireCompatibility(unittest.TestCase):
 
 class TestFirmwareBounds(unittest.TestCase):
     def test_bounds_match_params_cpp(self):
-        text = (core.FIRMWARE_DIR / "src/config/params.cpp").read_text(encoding="utf-8")
+        text = core.firmware_source("src/config/params.cpp").read_text(encoding="utf-8")
         body = text.split("bool params_set_by_id")[1]
         checked = 0
         for block in re.split(r"\n\s*case ", body)[1:]:
@@ -96,7 +96,7 @@ class TestFirmwareBounds(unittest.TestCase):
         self.assertGreaterEqual(checked, 21)
 
     def test_defaults_match_params_cpp(self):
-        text = (core.FIRMWARE_DIR / "src/config/params.cpp").read_text(encoding="utf-8")
+        text = core.firmware_source("src/config/params.cpp").read_text(encoding="utf-8")
         for spec in core.PARAMS:
             field = {"motor_deadband": "motor_deadband",
                      "safe_throttle_max": "safe_throttle_max",

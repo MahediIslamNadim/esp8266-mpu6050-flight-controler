@@ -1113,6 +1113,11 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     if args.self_test:
+        # Frozen (PyInstaller) builds carry test_studio/telemetry as bundled
+        # source in sys._MEIPASS; plain runs import them from the repo tree.
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass and meipass not in sys.path:
+            sys.path.insert(0, meipass)
         import test_studio
         return test_studio.run_self_tests()
 
