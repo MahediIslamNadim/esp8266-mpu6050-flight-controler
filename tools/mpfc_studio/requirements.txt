@@ -1,0 +1,5 @@
+# MPFC Studio GUI itself needs only Python 3.10+ and tkinter (std lib).
+# These are optional helpers used by the flashing / packaging workflow:
+esptool>=4.7       # ESP8266 flashing (or install PlatformIO Core instead)
+pyserial>=3.5      # descriptive COM port names in Device-Manager style
+pyinstaller>=6.0   # only needed for build_exe.bat / mpfc_studio.spec

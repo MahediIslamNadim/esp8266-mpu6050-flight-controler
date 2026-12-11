@@ -139,3 +139,6 @@ in `firmware/src/`, accompanied by host unit tests in
 - **Target build (`esp12e` @ 160 MHz)**: `pio run -d firmware -e esp12e`
 - **Host unit & closed-loop tests**: `pio test -d firmware -e native`
 - **Ground telemetry & OTA param CLI**: `python3 tools/telemetry.py --listen`
+- **Windows desktop studio (flasher + PID tuner + telemetry charts)**:
+  `tools/mpfc_studio/start.bat` — see `tools/mpfc_studio/README.md`;
+  headless verification with `python3 tools/mpfc_studio/mpfc_studio.py --self-test`

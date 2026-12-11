@@ -46,6 +46,10 @@ parameter tuning**.
 - **`tools/espnow_transmitter/espnow_transmitter.ino`** — Companion ESP8266
   ESP-NOW ground transmitter & live telemetry receiver sketch (100 Hz control
   frames on Channel 1, with 15% bench-cap enabled by default).
+- **`tools/mpfc_studio/`** — **Windows desktop app** (Python + tkinter) for
+  firmware flashing (esptool/PlatformIO), live OTA PID tuning of all 25
+  parameters, 20 Hz telemetry charts, CSV logging and JSON tuning profiles.
+  See `tools/mpfc_studio/README.md`.
 
 ## Quick Start
 
@@ -61,6 +65,12 @@ pio test -d firmware -e native
 
 # Stream telemetry & log CSV on ground station
 python3 tools/telemetry.py --listen --csv hover_log.csv
+
+# Windows: flash + PID tuning + telemetry in one desktop app
+#   tools\mpfc_studio\start.bat      (or build_exe.bat for a standalone .exe)
+# Try it without hardware:
+python3 tools/mpfc_studio/mpfc_studio.py --demo
+python3 tools/mpfc_studio/mpfc_studio.py --self-test
 ```
 
 ## Safety
