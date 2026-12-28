@@ -1,5 +1,9 @@
 # esp8266-mpu6050-flight-controler
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+![Platform: ESP8266](https://img.shields.io/badge/Platform-ESP8266%20%28ESP--12E%2FF%29-blue.svg)
+![Build: PlatformIO](https://img.shields.io/badge/Build-PlatformIO-orange.svg)
+
 Flight controller firmware for an **ESP8266 (ESP-12E/F @ 160 MHz) + MPU6050**
 mini quadcopter with **4 coreless brushed motors** (direct N-MOSFET drive, no
 ESCs), controlled over **ESP-NOW** with **UDP/ESP-NOW telemetry & live OTA
@@ -7,16 +11,18 @@ parameter tuning**.
 
 ## Repository Structure
 
-- **`docs/RESEARCH.md`** — Deep topic-by-topic hardware & control engineering
+- **[`docs/RESEARCH.md`](docs/RESEARCH.md)** — Deep topic-by-topic hardware & control engineering
   research: ESP8266 silicon limits, MPU6050 raw-vs-DMP tradeoff, coreless
   motor MOSFET drive & deadband, 1S power/brownout design, radio link latency
   comparison, cascade PID/mixer theory, and risk register.
-- **`docs/FIRMWARE_PLAN.md`** — Full firmware architecture, timing/CPU budget,
+- **[`docs/FIRMWARE_PLAN.md`](docs/FIRMWARE_PLAN.md)** — Full firmware architecture, timing/CPU budget,
   milestones M0–M5 with test gates, and verification plan.
-- **`docs/WIRING.md`** — Pinout table, Props-In Quad-X Body-FLU coordinate
+- **[`docs/WIRING.md`](docs/WIRING.md)** — Pinout table, Props-In Quad-X Body-FLU coordinate
   diagram, AO3400/SI2302 MOSFET schematic, 1S LiPo divider math, and pre-flight
   safety checklist.
-- **`firmware/`** — Complete PlatformIO firmware (`esp12e` @ 160 MHz + `native`
+- **[`docs/LAUNCH_READINESS.md`](docs/LAUNCH_READINESS.md)** — Release readiness review, fixed safety issues,
+  and hardware verification gates.
+- **[`firmware/`](firmware/)** — Complete PlatformIO firmware (`esp12e` @ 160 MHz + `native`
   test target):
   - `src/sched/scheduler.{h,cpp}` — Zero-drift microsecond slot scheduler with
     overrun & execution-time tracking.
@@ -40,17 +46,17 @@ parameter tuning**.
   - `src/config/params.{h,cpp}` — Versioned EEPROM parameter store protected by
     32-bit FNV-1a checksum and bounds-checked parameter ID accessors.
   - `test/test_flight_core/test_main.cpp` — Host unit & closed-loop sign tests.
-- **`tools/telemetry.py`** — Ground-station CLI for live UDP telemetry display,
+- **[`tools/telemetry.py`](tools/telemetry.py)** — Ground-station CLI for live UDP telemetry display,
   CSV flight logging, and OTA parameter tuning (connect to SoftAP `MPFC-DRONE` /
   `mpfc1234`, `192.168.4.1:14550`).
-- **`tools/espnow_transmitter/espnow_transmitter.ino`** — Companion ESP8266
+- **[`tools/espnow_transmitter/espnow_transmitter.ino`](tools/espnow_transmitter/espnow_transmitter.ino)** — Companion ESP8266
   ESP-NOW ground transmitter & live telemetry receiver sketch (100 Hz control
   frames on Channel 1, with 15% bench-cap enabled by default).
-- **`tools/mpfc_studio/`** — **Windows desktop app** (Python + tkinter) for
+- **[`tools/mpfc_studio/`](tools/mpfc_studio/)** — **Windows desktop app** (Python + tkinter) for
   firmware flashing (esptool/PlatformIO), live OTA PID tuning of all 25
   parameters, 20 Hz telemetry charts, CSV logging and JSON tuning profiles.
   Build a no-Python-required **`MPFCStudio.exe`** with
-  `tools\mpfc_studio\build_exe.bat`. See `tools/mpfc_studio/README.md`.
+  `tools\mpfc_studio\build_exe.bat`. See [`tools/mpfc_studio/README.md`](tools/mpfc_studio/README.md).
 
 ## Development Status
 
@@ -87,5 +93,9 @@ python3 tools/mpfc_studio/mpfc_studio.py --self-test
 ## Safety
 
 Always remove propellers for bench bring-up, direction verification
-(`MPFC_FLAG_BENCH_CAP`), and failsafe ladder verification (`docs/WIRING.md` §5)
+(`MPFC_FLAG_BENCH_CAP`), and failsafe ladder verification ([`docs/WIRING.md`](docs/WIRING.md) §5)
 before attempting tethered or free flight.
+
+## License
+
+MIT License — see [`LICENSE`](LICENSE).

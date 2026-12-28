@@ -12,11 +12,17 @@ target/
 *.out
 a.out
 
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
 # Python virtual environments & caches
 .venv/
 venv/
 __pycache__/
 *.py[cod]
+.pytest_cache/
 *.csv
 *.log
 
@@ -24,3 +30,7 @@ __pycache__/
 .vscode/
 .idea/
 .DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
