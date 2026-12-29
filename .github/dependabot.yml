@@ -1,0 +1,6 @@
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/tools/mpfc_studio"
+    schedule:
+      interval: "weekly"

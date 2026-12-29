@@ -11,8 +11,11 @@ Examples:
     python3 tools/telemetry.py --self-test
 """
 
+from __future__ import annotations
+
 import argparse
 import csv
+import math
 import socket
 import struct
 import sys
@@ -104,11 +107,14 @@ def decode_telem(pkt: bytes) -> dict:
 
 
 def encode_param_cmd(cmd: int, param_id: int, value: float = 0.0) -> bytes:
-    body = struct.pack(PARAM_FMT, PARAM_MAGIC, cmd, param_id, float(value))
+    val = float(value)
+    if not math.isfinite(val):
+        raise ValueError(f"Parameter value must be finite, got {value!r}")
+    body = struct.pack(PARAM_FMT, PARAM_MAGIC, cmd, param_id, val)
     return body + bytes([crc8(body)])
 
 
-def decode_param_reply(pkt: bytes) -> tuple:
+def decode_param_reply(pkt: bytes) -> tuple[int, int, float]:
     if len(pkt) != PARAM_BODY_LEN + 1:
         raise ValueError(f"Expected {PARAM_BODY_LEN + 1} bytes, got {len(pkt)}")
     body, rx_crc = pkt[:-1], pkt[-1]
@@ -124,19 +130,59 @@ def resolve_param_id(name_or_id: str) -> int:
     key = name_or_id.strip().lower()
     if key in PARAM_IDS:
         return PARAM_IDS[key]
-    pid = int(key)
+    try:
+        pid = int(key)
+    except ValueError as exc:
+        raise ValueError(f"Unknown param '{name_or_id}' (use --list-params to view valid names)") from exc
     if not (0 <= pid < len(PARAM_IDS)):
-        raise ValueError(f"Unknown param '{name_or_id}'")
+        raise ValueError(f"Unknown param ID {pid} (valid range: 0..{len(PARAM_IDS) - 1})")
     return pid
 
 
-def send_param_req(host: str, port: int, cmd: int, param_id: int, val: float = 0.0) -> None:
+def exchange_param_req(
+    host: str,
+    port: int,
+    cmd: int,
+    param_id: int,
+    val: float = 0.0,
+    timeout_s: float = 2.0,
+) -> tuple[int, int, float]:
+    """Send a param command and wait for a valid param reply, ignoring unrelated UDP frames."""
     pkt = encode_param_cmd(cmd, param_id, val)
+    deadline = time.monotonic() + timeout_s
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.settimeout(2.0)
         sock.sendto(pkt, (host, port))
-        reply, _ = sock.recvfrom(64)
-    rcmd, rpid, rval = decode_param_reply(reply)
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f"Timed out waiting for reply from {host}:{port}")
+            sock.settimeout(remaining)
+            try:
+                reply, _ = sock.recvfrom(128)
+            except socket.timeout as exc:
+                raise TimeoutError(f"Timed out waiting for reply from {host}:{port}") from exc
+            if len(reply) != PARAM_BODY_LEN + 1:
+                continue
+            try:
+                return decode_param_reply(reply)
+            except ValueError:
+                continue
+
+
+def send_param_req(
+    host: str,
+    port: int,
+    cmd: int,
+    param_id: int,
+    val: float = 0.0,
+    timeout_s: float = 2.0,
+) -> None:
+    try:
+        rcmd, rpid, rval = exchange_param_req(host, port, cmd, param_id, val, timeout_s=timeout_s)
+    except (TimeoutError, OSError, ValueError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(1)
+
     if rcmd == PARAM_CMD_ACK:
         print(f"ACK param_id={rpid} value={rval:.4f}")
     else:
@@ -149,6 +195,7 @@ def listen_loop(port: int, csv_path: str | None) -> None:
     writer = None
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind(("0.0.0.0", port))
             print(f"Listening for telemetry on UDP :{port} (Ctrl+C to stop)...")
             while True:
@@ -202,6 +249,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="ESP8266 Mini-Drone Telemetry & Param CLI")
     ap.add_argument("--host", default="192.168.4.1", help="Drone IP address for param commands")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT, help="UDP port (default: 14550)")
+    ap.add_argument("--timeout", type=float, default=2.0, help="UDP reply timeout in seconds (default: 2.0)")
     ap.add_argument("--listen", action="store_true", help="Stream incoming UDP telemetry")
     ap.add_argument("--csv", default=None, help="Optional CSV file path when using --listen")
     ap.add_argument("--get", metavar="PARAM", help="Read parameter by name or ID")
@@ -211,20 +259,27 @@ def main() -> None:
     ap.add_argument("--self-test", action="store_true", help="Run wire-format self-test")
     args = ap.parse_args()
 
-    if args.self_test:
-        self_test()
-    elif args.list_params:
-        for name, idx in PARAM_IDS.items():
-            print(f"{idx:2d}: {name}")
-    elif args.get:
-        send_param_req(args.host, args.port, PARAM_CMD_GET, resolve_param_id(args.get))
-    elif args.set:
-        pid = resolve_param_id(args.set[0])
-        send_param_req(args.host, args.port, PARAM_CMD_SET, pid, float(args.set[1]))
-    elif args.save:
-        send_param_req(args.host, args.port, PARAM_CMD_SAVE, 0, 0.0)
-    else:
-        listen_loop(args.port, args.csv)
+    try:
+        if args.self_test:
+            self_test()
+        elif args.list_params:
+            for name, idx in PARAM_IDS.items():
+                print(f"{idx:2d}: {name}")
+        elif args.get:
+            send_param_req(args.host, args.port, PARAM_CMD_GET, resolve_param_id(args.get), timeout_s=args.timeout)
+        elif args.set:
+            pid = resolve_param_id(args.set[0])
+            val = float(args.set[1])
+            if not math.isfinite(val):
+                raise ValueError(f"Parameter value must be finite, got {args.set[1]!r}")
+            send_param_req(args.host, args.port, PARAM_CMD_SET, pid, val, timeout_s=args.timeout)
+        elif args.save:
+            send_param_req(args.host, args.port, PARAM_CMD_SAVE, 0, 0.0, timeout_s=args.timeout)
+        else:
+            listen_loop(args.port, args.csv)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(2)
 
 
 if __name__ == "__main__":
