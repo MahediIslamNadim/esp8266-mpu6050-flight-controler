@@ -306,6 +306,57 @@ static int test_scheduler(void) {
     return 0;
 }
 
+static int test_nan_inf_and_null_safety(void) {
+    // 1. PT1 & Notch NULL / NaN / Inf resilience
+    CHECK(pt1_update(NULL, 1.0f) == 0.0f);
+    CHECK(notch_update(NULL, 1.0f) == 0.0f);
+
+    pt1_t lpf;
+    pt1_init(&lpf, 50.0f, 0.001f);
+    float good_lpf = pt1_update(&lpf, 10.0f);
+    CHECK(isfinite(good_lpf) && good_lpf > 0.0f);
+    CHECK(pt1_update(&lpf, NAN) == good_lpf);
+    CHECK(pt1_update(&lpf, INFINITY) == good_lpf);
+    CHECK(isfinite(pt1_update(&lpf, 10.0f)));
+
+    biquad_notch_t notch;
+    notch_init(&notch, 120.0f, 30.0f, 1000.0f);
+    float good_notch = notch_update(&notch, 5.0f);
+    CHECK(isfinite(good_notch));
+    CHECK(notch_update(&notch, NAN) == good_notch);
+    CHECK(notch_update(&notch, -INFINITY) == good_notch);
+    CHECK(isfinite(notch_update(&notch, 5.0f)));
+
+    // 2. PID NaN / Inf input does not poison integrator or output
+    fc_pid_t pid;
+    pid_init(&pid, 1.5f, 0.5f, 0.02f, 50.0f, 200.0f, 50.0f, 0.001f);
+    float out_ok = pid_update(&pid, 10.0f, 0.0f, 0.001f);
+    float saved_i = pid.i;
+    CHECK(isfinite(out_ok) && out_ok > 0.0f);
+    CHECK(pid_update(&pid, NAN, 0.0f, 0.001f) == 0.0f);
+    CHECK(pid_update(&pid, 10.0f, INFINITY, 0.001f) == 0.0f);
+    CHECK(pid_update(&pid, 10.0f, 0.0f, NAN) == 0.0f);
+    CHECK(isfinite(pid.i) && pid.i == saved_i);
+    CHECK(isfinite(pid_update(&pid, 10.0f, 0.0f, 0.001f)));
+
+    // 3. Mahony AHRS NaN / Inf / NULL resilience
+    mahony_euler(NULL, NULL, NULL, NULL);
+    mahony_t ah;
+    mahony_init(&ah, 2.0f, 0.05f);
+    mahony_align_accel(&ah, NAN, 0.0f, 1.0f);
+    CHECK(isfinite(ah.q0) && fabsf(ah.q0 - 1.0f) < 1e-5f);
+
+    mahony_align_accel(&ah, 0.0f, 0.0f, 1.0f);
+    mahony_update(&ah, NAN, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.001f, true);
+    CHECK(isfinite(ah.q0) && isfinite(ah.q1) && isfinite(ah.q2) && isfinite(ah.q3));
+    mahony_update(&ah, 0.0f, 0.0f, 0.0f, NAN, 0.0f, 1.0f, 0.001f, true);
+    CHECK(isfinite(ah.q0) && isfinite(ah.q1));
+
+    attitude_t att = {0.0f, 0.0f, 0.0f, NAN, 0.0f, 0.0f};
+    CHECK(!attitude_is_level(&att, 15.0f));
+    return 0;
+}
+
 int main(void) {
     if (test_protocol_and_crc() != 0) return 1;
     if (test_params_persistence_and_bounds() != 0) return 1;
@@ -314,6 +365,7 @@ int main(void) {
     if (test_pid_and_closed_loop_mixer_signs() != 0) return 1;
     if (test_state_machine_and_failsafe_ladder() != 0) return 1;
     if (test_scheduler() != 0) return 1;
-    printf("ALL 7 FLIGHT-CORE TEST SUITES PASSED!\n");
+    if (test_nan_inf_and_null_safety() != 0) return 1;
+    printf("ALL 8 FLIGHT-CORE TEST SUITES PASSED!\n");
     return 0;
 }

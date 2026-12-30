@@ -6,8 +6,8 @@
 
 void mahony_init(mahony_t *m, float kp, float ki) {
     if (!m) return;
-    m->kp = kp;
-    m->ki = ki;
+    m->kp = isfinite(kp) ? kp : 0.0f;
+    m->ki = isfinite(ki) ? ki : 0.0f;
     mahony_reset(m);
 }
 
@@ -25,8 +25,9 @@ void mahony_reset(mahony_t *m) {
 void mahony_align_accel(mahony_t *m, float ax, float ay, float az) {
     if (!m) return;
     mahony_reset(m);
+    if (!isfinite(ax) || !isfinite(ay) || !isfinite(az)) return;
     float norm_sq = ax * ax + ay * ay + az * az;
-    if (norm_sq < 1e-6f) return;
+    if (!isfinite(norm_sq) || norm_sq < 1e-6f) return;
 
     float inv = 1.0f / sqrtf(norm_sq);
     ax *= inv;
@@ -51,13 +52,15 @@ void mahony_update(mahony_t *m,
                    float gx, float gy, float gz,
                    float ax, float ay, float az,
                    float dt, bool accel_in_g) {
-    if (!m || dt <= 0.0f) return;
+    if (!m || !isfinite(dt) || dt <= 0.0f) return;
+    if (!isfinite(gx) || !isfinite(gy) || !isfinite(gz)) return;
 
     float q0 = m->q0, q1 = m->q1, q2 = m->q2, q3 = m->q3;
     float ex = 0.0f, ey = 0.0f, ez = 0.0f;
 
-    float norm_sq = ax * ax + ay * ay + az * az;
-    bool accel_valid = (norm_sq > 1e-6f);
+    bool accel_finite = isfinite(ax) && isfinite(ay) && isfinite(az);
+    float norm_sq = accel_finite ? (ax * ax + ay * ay + az * az) : 0.0f;
+    bool accel_valid = accel_finite && isfinite(norm_sq) && (norm_sq > 1e-6f);
     if (accel_valid && accel_in_g) {
         // Gate out free-fall (<0.4g) and hard vibration/punch-out (>1.8g)
         accel_valid = (norm_sq > (0.4f * 0.4f)) && (norm_sq < (1.8f * 1.8f));
@@ -113,7 +116,7 @@ void mahony_update(mahony_t *m,
     q3 += ( qa * gz + qb * gy - qc * gx);
 
     float q_norm = sqrtf(q0 * q0 + q1 * q1 + q2 * q2 + q3 * q3);
-    if (q_norm > 1e-9f) {
+    if (isfinite(q_norm) && q_norm > 1e-9f) {
         float inv = 1.0f / q_norm;
         m->q0 = q0 * inv;
         m->q1 = q1 * inv;
@@ -125,6 +128,7 @@ void mahony_update(mahony_t *m,
 }
 
 void mahony_euler(const mahony_t *m, float *roll_rad, float *pitch_rad, float *yaw_rad) {
+    if (!m) return;
     float sinp = 2.0f * (m->q0 * m->q2 - m->q3 * m->q1);
     if (sinp >= 1.0f) sinp = 1.0f;
     if (sinp <= -1.0f) sinp = -1.0f;
@@ -151,7 +155,9 @@ void mahony_get_attitude(const mahony_t *m, attitude_t *out) {
 }
 
 bool attitude_is_level(const attitude_t *att, float max_tilt_deg) {
-    if (!att) return false;
+    if (!att || !isfinite(att->roll_deg) || !isfinite(att->pitch_deg) || !isfinite(max_tilt_deg)) {
+        return false;
+    }
     return fabsf(att->roll_deg) <= max_tilt_deg &&
            fabsf(att->pitch_deg) <= max_tilt_deg;
 }
