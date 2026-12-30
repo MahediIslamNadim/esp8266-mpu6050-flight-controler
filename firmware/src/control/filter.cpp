@@ -9,7 +9,7 @@
 
 void pt1_set_cutoff(pt1_t *f, float hz_cutoff, float dt) {
     if (!f) return;
-    if (hz_cutoff <= 0.0f || dt <= 0.0f) {
+    if (!isfinite(hz_cutoff) || !isfinite(dt) || hz_cutoff <= 0.0f || dt <= 0.0f) {
         f->alpha = 1.0f;
         return;
     }
@@ -24,10 +24,12 @@ void pt1_init(pt1_t *f, float hz_cutoff, float dt) {
 }
 
 void pt1_reset(pt1_t *f, float val) {
-    if (f) f->y = val;
+    if (f) f->y = isfinite(val) ? val : 0.0f;
 }
 
 float pt1_update(pt1_t *f, float x) {
+    if (!f) return 0.0f;
+    if (!isfinite(x)) return f->y;
     f->y += f->alpha * (x - f->y);
     return f->y;
 }
@@ -35,7 +37,8 @@ float pt1_update(pt1_t *f, float x) {
 void notch_init(biquad_notch_t *n, float center_hz, float bandwidth_hz, float sample_hz) {
     if (!n) return;
     memset(n, 0, sizeof(*n));
-    if (center_hz <= 0.0f || bandwidth_hz <= 0.0f || sample_hz <= 0.0f ||
+    if (!isfinite(center_hz) || !isfinite(bandwidth_hz) || !isfinite(sample_hz) ||
+        center_hz <= 0.0f || bandwidth_hz <= 0.0f || sample_hz <= 0.0f ||
         center_hz >= 0.45f * sample_hz) {
         n->bypass = true;
         n->b0 = 1.0f;
@@ -65,9 +68,12 @@ void notch_reset(biquad_notch_t *n) {
 }
 
 float notch_update(biquad_notch_t *n, float x) {
+    if (!n) return 0.0f;
+    if (!isfinite(x)) return n->y1;
     if (n->bypass) return x;
     float y = n->b0 * x + n->b1 * n->x1 + n->b2 * n->x2
             - n->a1 * n->y1 - n->a2 * n->y2;
+    if (!isfinite(y)) return n->y1;
     n->x2 = n->x1;
     n->x1 = x;
     n->y2 = n->y1;
