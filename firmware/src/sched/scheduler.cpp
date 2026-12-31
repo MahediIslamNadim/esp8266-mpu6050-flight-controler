@@ -3,12 +3,15 @@
 #include <string.h>
 
 void sched_init(scheduler_t *s, sched_clock_us_fn_t clock_us) {
+    if (!s) return;
     memset(s, 0, sizeof(*s));
     s->clock_us = clock_us;
 }
 
 int sched_add_slot(scheduler_t *s, const char *name, uint32_t rate_hz, sched_fn_t fn) {
-    if (!s || !fn || rate_hz == 0 || s->count >= SCHED_MAX_SLOTS) return -1;
+    if (!s || !fn || rate_hz == 0 || rate_hz > 1000000u || s->count >= SCHED_MAX_SLOTS) {
+        return -1;
+    }
     uint8_t idx = s->count++;
     uint32_t now = s->clock_us ? s->clock_us() : 0;
     sched_slot_t *sl = &s->slots[idx];

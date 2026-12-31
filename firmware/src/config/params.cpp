@@ -14,6 +14,7 @@ static bool    s_mock_eeprom_valid = false;
 params_t g_params;
 
 uint32_t params_compute_crc(const params_t *p) {
+    if (!p) return 0u;
     // 32-bit FNV-1a over all fields before `crc`
     const uint8_t *bytes = (const uint8_t *)p;
     const size_t len = offsetof(params_t, crc);
@@ -23,6 +24,48 @@ uint32_t params_compute_crc(const params_t *p) {
         hash *= 16777619u;
     }
     return hash;
+}
+
+static bool in_range_f(float v, float lo, float hi) {
+    return isfinite(v) && v >= lo && v <= hi;
+}
+
+static bool params_are_valid(const params_t *p) {
+    if (!p) return false;
+    if (!in_range_f(p->kp_rate, 0.0f, 500.0f)) return false;
+    if (!in_range_f(p->ki_rate, 0.0f, 500.0f)) return false;
+    if (!in_range_f(p->kd_rate, 0.0f, 50.0f)) return false;
+    if (!in_range_f(p->kp_yaw, 0.0f, 500.0f)) return false;
+    if (!in_range_f(p->ki_yaw, 0.0f, 500.0f)) return false;
+    if (!in_range_f(p->kp_angle, 0.5f, 20.0f)) return false;
+    if (!in_range_f(p->max_angle_deg, 5.0f, 60.0f)) return false;
+    if (!in_range_f(p->mah_kp, 0.0f, 10.0f)) return false;
+    if (!in_range_f(p->mah_ki, 0.0f, 2.0f)) return false;
+    if (!in_range_f(p->gyro_lpf_hz, 10.0f, 500.0f)) return false;
+    if (!in_range_f(p->dterm_lpf_hz, 10.0f, 300.0f)) return false;
+    if (!in_range_f(p->gyro_notch_hz, 0.0f, 450.0f)) return false;
+    if (!in_range_f(p->gyro_notch_bw, 5.0f, 200.0f)) return false;
+    if (p->motor_deadband > 150u) return false;
+    if (p->safe_throttle_max < 400u || p->safe_throttle_max > 1000u) return false;
+    if (p->batt_arm_min_mv < 3000u || p->batt_arm_min_mv > 4200u) return false;
+    if (p->batt_warn_mv < 2900u || p->batt_warn_mv > 4100u) return false;
+    if (p->batt_crit_mv < 2800u || p->batt_crit_mv > 4000u) return false;
+    if (p->adc_scale_mv < 3000u || p->adc_scale_mv > 6000u) return false;
+    if (p->fs_hold_ms < 50u || p->fs_hold_ms > 1000u) return false;
+    if (p->fs_disarm_ms < 600u || p->fs_disarm_ms > 5000u) return false;
+
+    // Cross-field safety invariants (battery voltage ladder & failsafe timing)
+    if (p->batt_crit_mv >= p->batt_warn_mv) return false;
+    if (p->batt_warn_mv > p->batt_arm_min_mv) return false;
+    if (p->fs_hold_ms >= p->fs_disarm_ms) return false;
+
+    for (int i = 0; i < 4; i++) {
+        if (p->motor_trim[i] < -100 || p->motor_trim[i] > 100) return false;
+    }
+    for (int i = 0; i < 3; i++) {
+        if (!isfinite(p->gyro_bias_dps[i]) || !isfinite(p->accel_trim_g[i])) return false;
+    }
+    return true;
 }
 
 void params_defaults(void) {
@@ -90,11 +133,17 @@ bool params_load(void) {
     if (stored.crc != params_compute_crc(&stored)) {
         return false;
     }
+    if (!params_are_valid(&stored)) {
+        return false;
+    }
     g_params = stored;
     return true;
 }
 
 bool params_save(void) {
+    if (!params_are_valid(&g_params)) {
+        return false;
+    }
     g_params.magic = PARAMS_MAGIC;
     g_params.version = PARAMS_VERSION;
     g_params.crc = params_compute_crc(&g_params);
@@ -197,21 +246,27 @@ bool params_set_by_id(uint8_t id, float val) {
             g_params.safe_throttle_max = (uint16_t)v; return true;
         case PARAM_BATT_ARM_MIN_MV:
             if (!clamp_check(val, 3000.0f, 4200.0f, &v)) return false;
+            if ((uint16_t)v < g_params.batt_warn_mv) return false;
             g_params.batt_arm_min_mv = (uint16_t)v; return true;
         case PARAM_BATT_WARN_MV:
             if (!clamp_check(val, 2900.0f, 4100.0f, &v)) return false;
+            if ((uint16_t)v <= g_params.batt_crit_mv ||
+                (uint16_t)v > g_params.batt_arm_min_mv) return false;
             g_params.batt_warn_mv = (uint16_t)v; return true;
         case PARAM_BATT_CRIT_MV:
             if (!clamp_check(val, 2800.0f, 4000.0f, &v)) return false;
+            if ((uint16_t)v >= g_params.batt_warn_mv) return false;
             g_params.batt_crit_mv = (uint16_t)v; return true;
         case PARAM_ADC_SCALE_MV:
             if (!clamp_check(val, 3000.0f, 6000.0f, &v)) return false;
             g_params.adc_scale_mv = (uint16_t)v; return true;
         case PARAM_FS_HOLD_MS:
             if (!clamp_check(val, 50.0f, 1000.0f, &v)) return false;
+            if ((uint16_t)v >= g_params.fs_disarm_ms) return false;
             g_params.fs_hold_ms = (uint16_t)v; return true;
         case PARAM_FS_DISARM_MS:
             if (!clamp_check(val, 600.0f, 5000.0f, &v)) return false;
+            if ((uint16_t)v <= g_params.fs_hold_ms) return false;
             g_params.fs_disarm_ms = (uint16_t)v; return true;
         case PARAM_TRIM_M1:
         case PARAM_TRIM_M2:
